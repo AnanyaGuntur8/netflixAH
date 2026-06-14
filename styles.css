@@ -511,7 +511,27 @@ body.player-open { overflow: hidden; }
   box-shadow: 0 8px 32px rgba(0,0,0,.6);
 }
 
-.url-prompt h3 { margin-bottom: 12px; }
+.episode-name-label {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.episode-name-label input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  background: #000;
+  color: #fff;
+  border: 1px solid #333;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.episode-prompt .url-actions { margin-top: 16px; }
 
 .url-prompt textarea {
   width: 400px;

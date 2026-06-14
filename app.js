@@ -5,20 +5,10 @@
     (_, i) => `animation/${i + 1}.png`
   );
 
-  const sample = [
-    'https://picsum.photos/1200/700?random=1',
-    'https://picsum.photos/1200/700?random=2',
-    'https://picsum.photos/1200/700?random=3',
-    'https://picsum.photos/1200/700?random=4',
-    'https://picsum.photos/1200/700?random=5'
-  ];
-
-  const poster = document.getElementById('poster');
-  const poster2 = document.getElementById('poster2');
   const heroBg = document.getElementById('heroBg');
   const heroPlay = document.getElementById('heroPlay');
-  const episode1 = document.getElementById('episode1');
-  const showCard = document.getElementById('showCard');
+  const continueRow = document.getElementById('continueRow');
+  const ourStoryRow = document.getElementById('ourStoryRow');
   const playerModal = document.getElementById('playerModal');
   const playerEl = playerModal.querySelector('.player');
   const slideContainer = document.getElementById('slideContainer');
@@ -34,11 +24,18 @@
   const forwardBtn = document.getElementById('forwardBtn');
   const fileInput = document.getElementById('fileInput');
   const pasteUrlsBtn = document.getElementById('pasteUrlsBtn');
+  const playerEpisodeTitle = document.getElementById('playerEpisodeTitle');
+  const episodeLabel = document.getElementById('episodeLabel');
   const navbar = document.querySelector('.navbar');
   const iconPlay = playPause.querySelector('.icon-play');
   const iconPause = playPause.querySelector('.icon-pause');
 
-  let imageList = sample.slice();
+  const playIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+
+  let episodes = [];
+  let currentEpisode = null;
+  let pendingUploadFiles = null;
+  let imageList = [];
   let preloaded = [];
   let canvas = null;
   let ctx = null;
@@ -51,10 +48,81 @@
   let lastFrameTime = 0;
   let uiTimer = null;
 
-  function setPoster(url) {
-    poster.style.backgroundImage = `url(${url})`;
-    poster2.style.backgroundImage = `url(${url})`;
-    heroBg.style.backgroundImage = `url(${url})`;
+  function createEpisode(title, images) {
+    return {
+      id: `ep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      images: images.slice(),
+      poster: images[0]
+    };
+  }
+
+  function defaultEpisodeTitle() {
+    return `Episode ${episodes.length + 1}`;
+  }
+
+  function updateHero(ep) {
+    if (!ep) return;
+    heroBg.style.backgroundImage = `url(${ep.poster})`;
+  }
+
+  function updatePlayerLabels(ep) {
+    if (!ep) return;
+    const num = episodes.indexOf(ep) + 1;
+    playerEpisodeTitle.textContent = ep.title;
+    episodeLabel.textContent = `S1:E${num} "${ep.title}"`;
+  }
+
+  function renderEpisodeRows() {
+    continueRow.innerHTML = '';
+    ourStoryRow.innerHTML = '';
+
+    episodes.forEach((ep, i) => {
+      continueRow.appendChild(buildContinueTile(ep, i));
+      ourStoryRow.appendChild(buildStoryTile(ep, i));
+    });
+  }
+
+  function buildContinueTile(ep, index) {
+    const article = document.createElement('article');
+    article.className = `tile${index === 0 ? ' tile-featured' : ''}`;
+    article.innerHTML = `
+      <div class="tile-poster" style="background-image:url(${ep.poster})"></div>
+      ${index === 0 ? `
+        <div class="tile-info">
+          <span class="tile-progress"><span style="width:35%"></span></span>
+          <p>${ep.title}</p>
+        </div>` : ''}
+      <button class="tile-play" aria-label="Play ${ep.title}">${playIcon}</button>
+    `;
+    article.addEventListener('click', () => playEpisode(ep));
+    return article;
+  }
+
+  function buildStoryTile(ep, index) {
+    const article = document.createElement('article');
+    article.className = 'tile tile-wide';
+    article.innerHTML = `
+      <div class="tile-poster" style="background-image:url(${ep.poster})"></div>
+      <div class="tile-label">${ep.title}</div>
+      <button class="tile-play" aria-label="Play ${ep.title}">${playIcon}</button>
+    `;
+    article.addEventListener('click', () => playEpisode(ep));
+    return article;
+  }
+
+  function addEpisode(title, images) {
+    const ep = createEpisode(title.trim() || defaultEpisodeTitle(), images);
+    episodes.push(ep);
+    renderEpisodeRows();
+    return ep;
+  }
+
+  function playEpisode(ep) {
+    currentEpisode = ep;
+    imageList = ep.images.slice();
+    updatePlayerLabels(ep);
+    showPlayer();
   }
 
   function frameDelay() {
@@ -73,7 +141,7 @@
   }
 
   async function preloadImages(sources) {
-    const images = await Promise.all(
+    return Promise.all(
       sources.map(async (src) => {
         const img = new Image();
         img.src = src;
@@ -82,7 +150,6 @@
         return img;
       })
     );
-    return images;
   }
 
   function computeStageSize(images) {
@@ -299,15 +366,50 @@
     });
   }
 
-  async function initImages() {
-    if (await probeImage(animationFrames[0])) {
-      imageList = animationFrames.slice();
-      speedSelect.value = '2000';
+  function showEpisodePrompt(defaultTitle, onConfirm) {
+    const tpl = document.getElementById('episodePromptTpl');
+    const frag = tpl.content.cloneNode(true);
+    const prompt = frag.querySelector('.episode-prompt');
+    const titleInput = prompt.querySelector('#episodeTitle');
+    const confirmBtn = prompt.querySelector('#confirmEpisode');
+    const cancelBtn = prompt.querySelector('#cancelEpisode');
+
+    titleInput.value = defaultTitle;
+    document.body.appendChild(prompt);
+    titleInput.focus();
+    titleInput.select();
+
+    function close() {
+      document.body.removeChild(prompt);
     }
-    setPoster(imageList[0]);
+
+    confirmBtn.addEventListener('click', () => {
+      onConfirm(titleInput.value.trim() || defaultTitle);
+      close();
+    });
+    cancelBtn.addEventListener('click', () => {
+      pendingUploadFiles = null;
+      close();
+    });
+    titleInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') confirmBtn.click();
+      if (e.key === 'Escape') close();
+    });
   }
 
-  initImages();
+  async function initEpisodes() {
+    if (await probeImage(animationFrames[0])) {
+      episodes.push(createEpisode('When we first met', animationFrames.slice()));
+      speedSelect.value = '2000';
+    }
+    if (episodes.length) {
+      currentEpisode = episodes[0];
+      updateHero(episodes[0]);
+      renderEpisodeRows();
+    }
+  }
+
+  initEpisodes();
 
   window.addEventListener('resize', () => {
     if (playerModal.classList.contains('hidden') || !preloaded.length) return;
@@ -319,9 +421,9 @@
     navbar.classList.toggle('scrolled', window.scrollY > 40);
   });
 
-  heroPlay.addEventListener('click', () => showPlayer());
-  episode1.addEventListener('click', (e) => { e.stopPropagation(); showPlayer(); });
-  showCard.addEventListener('click', () => showPlayer());
+  heroPlay.addEventListener('click', () => {
+    if (episodes[0]) playEpisode(episodes[0]);
+  });
 
   closeBtn.addEventListener('click', hidePlayer);
   playPause.addEventListener('click', togglePlay);
@@ -341,29 +443,34 @@
 
   fileInput.addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (!files.length) return;
-    imageList = files.map(f => URL.createObjectURL(f));
-    setPoster(imageList[0]);
-    showPlayer();
+
+    pendingUploadFiles = files;
+    showEpisodePrompt(defaultEpisodeTitle(), (title) => {
+      const images = pendingUploadFiles.map(f => URL.createObjectURL(f));
+      pendingUploadFiles = null;
+      addEpisode(title, images);
+    });
   });
 
   pasteUrlsBtn.addEventListener('click', () => {
     const tpl = document.getElementById('urlPromptTpl');
     const frag = tpl.content.cloneNode(true);
     const prompt = frag.querySelector('.url-prompt');
-    document.body.appendChild(prompt);
+    const titleInput = prompt.querySelector('#urlEpisodeTitle');
     const addBtn = prompt.querySelector('#addUrls');
     const cancelBtn = prompt.querySelector('#cancelUrls');
     const textarea = prompt.querySelector('#urls');
 
+    titleInput.value = defaultEpisodeTitle();
+    document.body.appendChild(prompt);
+
     addBtn.addEventListener('click', () => {
       const lines = textarea.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      if (lines.length) {
-        imageList = lines.slice();
-        setPoster(imageList[0]);
-        document.body.removeChild(prompt);
-        showPlayer();
-      }
+      if (!lines.length) return;
+      addEpisode(titleInput.value.trim() || defaultEpisodeTitle(), lines);
+      document.body.removeChild(prompt);
     });
     cancelBtn.addEventListener('click', () => document.body.removeChild(prompt));
   });
@@ -395,6 +502,6 @@
     showUI();
   });
 
-  window._photoShow = { setPoster, showPlayer, imageList };
+  window._photoShow = { episodes, playEpisode, addEpisode };
 
 })();
